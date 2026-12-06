@@ -7,6 +7,7 @@ import { drivers } from "@/lib/db/schema/drivers";
 import { users } from "@/lib/db/schema/auth";
 import { pointHistory } from "@/lib/db/schema/pointHistory";
 import { seasonPoints } from "@/lib/db/schema/seasonPoints";
+import { raceResults } from "@/lib/db/schema/raceResults";
 
 export const getRaces = async () => {
   const rows = await db.select().from(races);
@@ -132,4 +133,22 @@ export const getNextRaceAndUsersPredictions = async () => {
     );
 
   return { nextRace, racePredictions };
+};
+
+// A season is finished once its final race (latest date) has results stored.
+export const isSeasonFinished = async (season: number) => {
+  const [lastRace] = await db
+    .select({ id: races.id })
+    .from(races)
+    .where(eq(races.season, season))
+    .orderBy(desc(races.date))
+    .limit(1);
+  if (lastRace === undefined) return false;
+
+  const [result] = await db
+    .select({ id: raceResults.id })
+    .from(raceResults)
+    .where(eq(raceResults.raceId, lastRace.id))
+    .limit(1);
+  return result !== undefined;
 };

@@ -1,10 +1,11 @@
 import { LockStatus } from "@/app/(app)/predictions/PredictionForm";
 import { PicksList, PointsBar } from "@/app/(app)/predictions/RacePrediction";
 import { MAX_POINTS_PER_RACE, PositionBadge } from "@/app/(app)/predictions/positions";
+import Confetti from "@/components/shared/Confetti";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { getPredictionsFull } from "@/lib/api/predictions/queries";
-import { getNextRace, getNextRaceAndUsersPredictions, RacePrediction } from "@/lib/api/races/queries";
+import { getNextRace, getNextRaceAndUsersPredictions, isSeasonFinished, RacePrediction } from "@/lib/api/races/queries";
 import { getRanksForUsersAndSeason } from "@/lib/api/seasonPoints/queries";
 import { getUserAuth } from "@/lib/auth/utils";
 import { cn } from "@/lib/utils";
@@ -21,17 +22,22 @@ type LatestRace = NonNullable<Awaited<ReturnType<typeof getNextRaceAndUsersPredi
 
 export default async function Home() {
   const year = new Date().getFullYear();
-  const [{ session }, ranks, { nextRace }, { nextRace: latestRace, racePredictions }, { predictions }] =
+  const [{ session }, ranks, { nextRace }, { nextRace: latestRace, racePredictions }, { predictions }, seasonFinished] =
     await Promise.all([
       getUserAuth(),
       getRanksForUsersAndSeason(year),
       getNextRace(),
       getNextRaceAndUsersPredictions(),
       getPredictionsFull(),
+      isSeasonFinished(year),
     ]);
 
   const userId = session?.user.id;
   const firstName = session?.user.name?.split(" ")[0];
+  // Everyone tied on the top score shares the title
+  const topPoints = ranks[0]?.season_points.points ?? 0;
+  const winners = seasonFinished && topPoints > 0 ? ranks.filter((r) => r.season_points.points === topPoints) : [];
+  const winnerIds = new Set(winners.map((w) => w.user.id));
   const myPrediction = predictions.find((prediction) => prediction.race.id === nextRace?.id);
 
   return (
@@ -40,6 +46,23 @@ export default async function Home() {
         <h1 className="text-2xl font-semibold sm:text-3xl">{firstName ? `Welcome back, ${firstName}` : "Welcome back"}</h1>
         <p className="text-sm text-muted-foreground">Here&apos;s how the {year} season is going.</p>
       </div>
+
+      {winners.length > 0 && (
+        <>
+          <Confetti />
+          <Card className="flex items-center gap-4 border-yellow-500/40 bg-yellow-500/10 p-4 sm:p-6">
+            <Trophy className="h-10 w-10 shrink-0 text-yellow-500" />
+            <div className="min-w-0">
+              <p className="text-xs uppercase tracking-wider text-muted-foreground">{year} champion{winners.length > 1 && "s"}</p>
+              <p className="text-xl font-semibold sm:text-2xl">
+                {formatNames(winners.map((w) => w.user.name ?? "Unknown"))}{" "}
+                {winners.length > 1 ? "share" : "wins"} the {year} season!
+              </p>
+              {winnerIds.has(userId ?? "") && <p className="text-sm text-muted-foreground">Congratulations, that&apos;s you!</p>}
+            </div>
+          </Card>
+        </>
+      )}
 
       <SeasonStats ranks={ranks} userId={userId} />
 
@@ -56,7 +79,7 @@ export default async function Home() {
           )}
         </div>
         <div className="lg:col-span-2">
-          <Standings ranks={ranks} userId={userId} year={year} />
+          <Standings ranks={ranks} userId={userId} year={year} winnerIds={winnerIds} />
         </div>
       </div>
 
@@ -74,6 +97,9 @@ const predictionPicks = (prediction: Pick<RacePrediction, `pos${1 | 2 | 3 | 4 | 
   prediction.pos4Driver,
   prediction.pos5Driver,
 ];
+
+const formatNames = (names: string[]) =>
+  names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 
 const sumPoints = (prediction: RacePrediction) =>
   predictionPicks(prediction).reduce((acc, driver) => acc + (driver ? driver.points : 0), 0);
@@ -176,7 +202,17 @@ const NextRaceCard = ({ race, picks }: { race: NextRace; picks: ReturnType<typeo
   );
 };
 
-const Standings = ({ ranks, userId, year }: { ranks: Ranks; userId?: string; year: number }) => {
+const Standings = ({
+  ranks,
+  userId,
+  year,
+  winnerIds,
+}: {
+  ranks: Ranks;
+  userId?: string;
+  year: number;
+  winnerIds: Set<string>;
+}) => {
   const leaderPoints = ranks[0]?.season_points.points ?? 0;
 
   return (
@@ -206,6 +242,9 @@ const Standings = ({ ranks, userId, year }: { ranks: Ranks; userId?: string; yea
                 </span>
                 <span className="min-w-0 flex-1 truncate text-sm">
                   {r.user.name}
+                  {winnerIds.has(r.user.id) && (
+                    <Trophy className="ml-1.5 inline h-4 w-4 align-[-2px] text-yellow-500" aria-label="Champion" />
+                  )}
                   {isMe && <span className="ml-1.5 text-xs font-normal text-muted-foreground">(you)</span>}
                 </span>
                 <span className="text-right">
