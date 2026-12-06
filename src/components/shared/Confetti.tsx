@@ -18,13 +18,11 @@ type Particle = {
   wobble: number;
 };
 
-// Lightweight canvas confetti burst. Skipped for users who prefer reduced motion.
+// Lightweight canvas confetti burst. Plays even when the user prefers reduced motion.
 export default function Confetti() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
